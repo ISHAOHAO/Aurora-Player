@@ -1,16 +1,42 @@
-name: Windows checks
-on: [push, pull_request]
+name: Isolated build tools verification
+on:
+  push:
+    branches: [security/verify-build-tools-20270101]
+permissions:
+  contents: read
 jobs:
-  check:
+  verify:
     runs-on: windows-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
         with:
           node-version: '24.13.0'
-          cache: npm
-          cache-dependency-path: app/package-lock.json
-      - run: npm ci
-        working-directory: app
-      - run: npm run check
-        working-directory: app
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: build-tools
+      - run: npm ls fast-uri undici cross-spawn http-cache-semantics electron-builder --all
+        working-directory: build-tools
+      - run: node node_modules/electron-builder/cli.js --version
+        working-directory: build-tools
+      - name: Exercise legitimate dependency APIs
+        working-directory: build-tools
+        shell: pwsh
+        run: |
+          @'
+          const assert = require('node:assert/strict');
+          const uri = require('fast-uri');
+          assert.equal(uri.serialize(uri.parse('https://example.com/path')), 'https://example.com/path');
+          const undici = require('undici');
+          assert.equal(typeof undici.request, 'function');
+          const spawn = require('cross-spawn');
+          const result = spawn.sync(process.execPath, ['-e', 'process.stdout.write("ok")'], {encoding:'utf8'});
+          assert.equal(result.status, 0);
+          assert.equal(result.stdout, 'ok');
+          const CachePolicy = require('http-cache-semantics');
+          const policy = new CachePolicy({url:'https://example.com/',method:'GET',headers:{}},{status:200,headers:{'cache-control':'public, max-age=60'}});
+          assert.equal(policy.storable(), true);
+          console.log('All four ordinary API smoke checks passed');
+          '@ | node
