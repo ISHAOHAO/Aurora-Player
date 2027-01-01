@@ -38,5 +38,28 @@ jobs:
           const CachePolicy = require('http-cache-semantics');
           const policy = new CachePolicy({url:'https://example.com/',method:'GET',headers:{}},{status:200,headers:{'cache-control':'public, max-age=60'}});
           assert.equal(policy.storable(), true);
-          console.log('All four ordinary API smoke checks passed');
+          const {DOMParser} = require('@xmldom/xmldom');
+          assert.equal(new DOMParser().parseFromString('<root/>', 'text/xml').documentElement.tagName, 'root');
+          const braceCopies = [
+            'brace-expansion',
+            '@electron/asar/node_modules/brace-expansion',
+            '@electron/universal/node_modules/brace-expansion',
+            'dir-compare/node_modules/brace-expansion',
+            'filelist/node_modules/brace-expansion',
+            'glob/node_modules/brace-expansion'
+          ];
+          for (const name of braceCopies) {
+            const mod = require('./node_modules/' + name);
+            const expand = typeof mod === 'function' ? mod : mod.expand;
+            assert.deepEqual(expand('x{a,b}'), ['xa','xb']);
+          }
+          console.log('All six ordinary dependency smoke checks passed');
           '@ | node
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+        working-directory: app
+      - run: npm ls electron undici js-yaml --all
+        working-directory: app
+      - run: npm run check
+        working-directory: app
+      - run: node node_modules/electron/cli.js --version
+        working-directory: app
